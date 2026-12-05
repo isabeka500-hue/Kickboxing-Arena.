@@ -1,0 +1,20 @@
+{
+  "name": "Kickboxing Arena",
+  "short_name": "Kickboxing Arena",
+  "description": "3D кикбоксинг: карьера, турниры, онлайн-бои, редактор бойца",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#0b1226",
+  "theme_color": "#0b1226",
+  "lang": "ru",
+  "categories": ["games", "sports"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
