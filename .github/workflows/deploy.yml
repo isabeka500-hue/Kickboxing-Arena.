@@ -1,20 +1,28 @@
 name: Build and deploy to GitHub Pages
+
+# Works in two ways:
+#  1) normal repo: every push to main/master builds the game and publishes it to GitHub Pages;
+#  2) "zip upload": if Kickboxing-Arena.zip is in the repo root, it is unpacked and committed first, then built.
 on:
   push:
     branches: [main, master]
   workflow_dispatch:
+
 permissions:
   contents: write
   pages: write
   id-token: write
+
 concurrency:
   group: pages
   cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - name: Unpack Kickboxing-Arena.zip (if it was uploaded)
         run: |
           if [ -f Kickboxing-Arena.zip ]; then
@@ -23,7 +31,7 @@ jobs:
             unzip -q -o Kickboxing-Arena.zip -d /tmp/unz
             src=/tmp/unz
             if [ "$(ls -A /tmp/unz | wc -l)" = "1" ] && [ -d "/tmp/unz/$(ls -A /tmp/unz)" ]; then src="/tmp/unz/$(ls -A /tmp/unz)"; fi
-            rm -rf "$src/.github"
+            rm -rf "$src/.github"   # GITHUB_TOKEN is not allowed to modify workflow files
             cp -a "$src"/. .
             rm -f Kickboxing-Arena.zip
             git config user.name "github-actions"
@@ -32,73 +40,30 @@ jobs:
             git commit -m "Unpack Kickboxing-Arena.zip" || true
             git push
           fi
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm install --no-audit --no-fund
-      - run: npm run typecheck
+
+      - name: Install
+        run: npm install --no-audit --no-fund
+
+      - name: Type check (non-blocking)
+        run: npm run typecheck
         continue-on-error: true
-      - run: npm test
+
+      - name: Unit tests (non-blocking)
+        run: npm test
         continue-on-error: true
-      - run: npm run build
+
+      - name: Build
+        run: npm run build
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
-  deploy:name: Build and deploy to GitHub Pages
-on:
-  push:
-    branches: [main, master]
-  workflow_dispatch:
-permissions:
-  contents: write
-  pages: write
-  id-token: write
-concurrency:
-  group: pages
-  cancel-in-progress: true
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Unpack Kickboxing-Arena.zip (if it was uploaded)
-        run: |
-          if [ -f Kickboxing-Arena.zip ]; then
-            set -e
-            rm -rf /tmp/unz && mkdir -p /tmp/unz
-            unzip -q -o Kickboxing-Arena.zip -d /tmp/unz
-            src=/tmp/unz
-            if [ "$(ls -A /tmp/unz | wc -l)" = "1" ] && [ -d "/tmp/unz/$(ls -A /tmp/unz)" ]; then src="/tmp/unz/$(ls -A /tmp/unz)"; fi
-            rm -rf "$src/.github"
-            cp -a "$src"/. .
-            rm -f Kickboxing-Arena.zip
-            git config user.name "github-actions"
-            git config user.email "actions@github.com"
-            git add -A
-            git commit -m "Unpack Kickboxing-Arena.zip" || true
-            git push
-          fi
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - run: npm install --no-audit --no-fund
-      - run: npm run typecheck
-        continue-on-error: true
-      - run: npm test
-        continue-on-error: true
-      - run: npm run build
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
+
   deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@
     needs: build
     runs-on: ubuntu-latest
     environment:
