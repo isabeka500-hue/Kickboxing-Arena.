@@ -1,0 +1,109 @@
+name: Build and deploy to GitHub Pages
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack Kickboxing-Arena.zip (if it was uploaded)
+        run: |
+          if [ -f Kickboxing-Arena.zip ]; then
+            set -e
+            rm -rf /tmp/unz && mkdir -p /tmp/unz
+            unzip -q -o Kickboxing-Arena.zip -d /tmp/unz
+            src=/tmp/unz
+            if [ "$(ls -A /tmp/unz | wc -l)" = "1" ] && [ -d "/tmp/unz/$(ls -A /tmp/unz)" ]; then src="/tmp/unz/$(ls -A /tmp/unz)"; fi
+            rm -rf "$src/.github"
+            cp -a "$src"/. .
+            rm -f Kickboxing-Arena.zip
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add -A
+            git commit -m "Unpack Kickboxing-Arena.zip" || true
+            git push
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
+        continue-on-error: true
+      - run: npm test
+        continue-on-error: true
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:name: Build and deploy to GitHub Pages
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack Kickboxing-Arena.zip (if it was uploaded)
+        run: |
+          if [ -f Kickboxing-Arena.zip ]; then
+            set -e
+            rm -rf /tmp/unz && mkdir -p /tmp/unz
+            unzip -q -o Kickboxing-Arena.zip -d /tmp/unz
+            src=/tmp/unz
+            if [ "$(ls -A /tmp/unz | wc -l)" = "1" ] && [ -d "/tmp/unz/$(ls -A /tmp/unz)" ]; then src="/tmp/unz/$(ls -A /tmp/unz)"; fi
+            rm -rf "$src/.github"
+            cp -a "$src"/. .
+            rm -f Kickboxing-Arena.zip
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add -A
+            git commit -m "Unpack Kickboxing-Arena.zip" || true
+            git push
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
+        continue-on-error: true
+      - run: npm test
+        continue-on-error: true
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
