@@ -66,14 +66,14 @@ export interface Profile {
   history: { t: number; opp: string; res: 'W' | 'L' | 'D'; method: string; mode: string }[];
   titles: string[]; achievements: string[]; records: { survival: number; endless: number; bestCombo: number; fastestKo: number; mostDamage: number };
   career: { step: number; rank: number; points: number; rep: number; rival: string | null; wins: Record<string, number> };
-  challengesDone: string[]; dailyDone: string; knownCombos: string[]; ranking: number;
+  challengesDone: string[]; lessonsDone: string[]; dailyDone: string; knownCombos: string[]; ranking: number;
 }
 const freshProfile = (): Profile => ({
   name: 'Боец', level: 1, xp: 0, money: 300, look: { ...DEFAULT_APPEARANCE }, weightClass: 'middle',
   camp: { power: 0, speed: 0, defense: 0, stamina: 0, accuracy: 0 }, owned: ['g_red', 'g_blue', 's_navy', 'sh_black', 'gear_none', 'a_none'], coach: 'none', prep: null, playAs: 'custom',
   stats: { fights: 0, wins: 0, losses: 0, draws: 0, kos: 0, landed: 0, thrown: 0, damage: 0, combos: 0, perfects: 0, knockdowns: 0, playTime: 0 },
   history: [], titles: [], achievements: [], records: { survival: 0, endless: 0, bestCombo: 0, fastestKo: 0, mostDamage: 0 },
-  career: { step: 0, rank: 12, points: 0, rep: 0, rival: null, wins: {} }, challengesDone: [], dailyDone: '',
+  career: { step: 0, rank: 12, points: 0, rep: 0, rival: null, wins: {} }, challengesDone: [], lessonsDone: [], dailyDone: '',
   knownCombos: COMBOS.filter(c => c.unlock <= 1).map(c => c.id), ranking: 999,
 });
 

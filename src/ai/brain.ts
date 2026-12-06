@@ -1,7 +1,8 @@
 import { Rng, clamp } from '../game/rng';
 import { InputFrame, emptyInput } from '../game/types';
 import { BODY_R, Fight, Fighter } from '../combat/fight';
-import { MOVES, MOVE_INPUT, MoveDef } from '../combat/moves';
+import { MOVES, MoveDef } from '../combat/moves';
+import { aliasOf, resolveStrike } from '../combat/actions';
 import { COMBOS, ComboDef } from '../combat/combos';
 
 export interface AIProfile {
@@ -52,10 +53,7 @@ export class Brain {
     for (const k of ['head', 'body', 'legs', 'punch', 'kick'] as const) h[k] *= 0.985;
   }
 
-  private issue(inp: InputFrame, id: string) {
-    const i = MOVE_INPUT[id]; if (!i) return;
-    inp.punch = i.kind === 'punch'; inp.kick = i.kind === 'kick'; inp.fwd = i.fwd; inp.side = i.side; inp.special = i.special;
-  }
+  private issue(inp: InputFrame, id: string, stance: 1 | -1) { inp.strike = aliasOf(id, stance); }
 
   private pick(me: Fighter, gap: number): string | null {
     const p = this.prof;
@@ -82,7 +80,7 @@ export class Brain {
 
   private pickCombo(me: Fighter, gap: number): ComboDef | null {
     const ok = COMBOS.filter(c => (!me.known || me.known.has(c.id)) && me.stam >= c.stamina + 10 && gap <= c.maxDist
-      && (!me.unlocked || c.seq.every(s => me.unlocked!.has(s))) && MOVES[c.seq[0]].reach * me.reachMul + BODY_R >= gap - 0.1);
+      && (!me.unlocked || c.seq.every(s => me.unlocked!.has(resolveStrike(s, me.stance)))) && MOVES[resolveStrike(c.seq[0], me.stance)].reach * me.reachMul + BODY_R >= gap - 0.1);
     return ok.length ? this.rng.pick(ok) : null;
   }
 
@@ -90,7 +88,7 @@ export class Brain {
     const inp = emptyInput();
     if (fight.phase !== 'round') return inp;
     const p = this.prof, L = this.lvl;
-    if (me.state === 'down') { this.mashT -= dt; if (this.mashT <= 0) { inp.punch = true; this.mashT = 0.2 + (1 - L) * 0.35; } return inp; }
+    if (me.state === 'down') { this.mashT -= dt; if (this.mashT <= 0) { inp.strike = 'L_straight'; this.mashT = 0.2 + (1 - L) * 0.35; } return inp; }
     const dx = opp.x - me.x, dz = opp.z - me.z, gap = Math.sqrt(dx * dx + dz * dz);
 
     // watch the opponent
@@ -121,7 +119,7 @@ export class Brain {
       this.guardT = this.rng.range(0.8, 1.8);
       if (this.rng.next() < p.defense * 0.5 * L) { this.defHold = this.rng.range(0.35, 0.8); const h = this.habit; this.defHigh = h.legs > h.head + h.body ? false : true; }
     }
-    if (this.defHold > 0 && (me.state === 'idle' || me.state === 'move' || me.state === 'block')) { this.defHold -= dt; inp.block = true; inp.side = this.defHigh ? 0.4 : -1; }
+    if (this.defHold > 0 && (me.state === 'idle' || me.state === 'move' || me.state === 'block')) { this.defHold -= dt; inp.block = true; inp.blockLow = !this.defHigh; }
 
     // counter after a block/dodge while the opponent recovers
     if ((me.counterWindow > 0) && opp.state === 'attack' && opp.t > opp.wu + opp.ac && this.plan.length === 0 && this.rng.next() < p.counter * L * 0.15) {
@@ -140,7 +138,7 @@ export class Brain {
     this.planWait -= dt;
     if (this.plan.length && this.planWait <= 0 && (canAct || (me.state === 'attack' && me.t >= me.wu + me.ac))) {
       const id = this.plan.shift()!;
-      this.issue(inp, id === 'doubleJab' ? 'jab' : id); inp.block = false;
+      this.issue(inp, id, me.stance); inp.block = false;
       this.planWait = 0.06 + (1 - L) * 0.18 + this.rng.range(0, 0.08);
     } else {
       this.tDecide -= dt;
@@ -149,7 +147,7 @@ export class Brain {
         const eff = p.aggression * (0.5 + 0.5 * L) + 0.15 + this.aggBias;
         if (this.rng.next() < eff) {
           const combo = this.rng.next() < p.tech * (0.3 + 0.7 * L) ? this.pickCombo(me, gap) : null;
-          if (combo) { this.plan = combo.seq.map(s => (s === 'doubleJab' ? 'jab' : s)); this.planWait = 0; }
+          if (combo) { this.plan = combo.seq.slice(); this.planWait = 0; }
           else {
             let id = this.pick(me, gap);
             if (id && this.rng.chance(p.error * (1.3 - L) * 0.6)) id = this.rng.pick(['highKick', 'rHook', 'jumpKick'].filter(x => !me.unlocked || me.unlocked.has(x))) ?? id; // misjudged distance

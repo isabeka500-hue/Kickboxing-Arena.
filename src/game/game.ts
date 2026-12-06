@@ -3,18 +3,19 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { settings, onSettings, firstRun, markFirstRunDone, detectPreset, applyPreset, setSettings, Settings } from '../settings/settings';
 import { Fight, DT, Fighter, makeFighter } from '../combat/fight';
 import { MOVES } from '../combat/moves';
-import { COMBO_BY_ID } from '../combat/combos';
+import { LESSON_BY_ID, LessonRunner, nextLesson } from './lessons';
 import { Brain } from '../ai/brain';
 import { CameraRig } from '../camera/camera';
 import { Effects } from '../effects/effects';
 import { audio } from '../audio/audio';
 import { Controls, Pad, vibrate } from '../controls/input';
 import { buildFighter, disposeMaterials, Rig } from '../characters/builder';
+import { makeFighter as mkFighter } from '../combat/fight';
 import { Animator } from '../animation/animator';
-import { Appearance, DEFAULT_APPEARANCE, Gait } from '../characters/roster';
+import { Appearance, DEFAULT_APPEARANCE, Gait, SKINS } from '../characters/roster';
 import { ARENA_BY_ID, ArenaInst, buildArena } from './arenas';
-import { FightSetup, Mode, ModeResult, playerSide, restrictInit } from '../modes/modes';
-import { applyResult, profile } from '../progression/progress';
+import { FightSetup, MODES, Mode, ModeResult, playerSide, restrictInit } from '../modes/modes';
+import { applyResult, profile, saveProfile } from '../progression/progress';
 import { UI } from '../ui/screens';
 import { Hud } from '../ui/hud';
 import { OnlineClient, INPUT_DELAY, MatchInfo, decodeInput, encodeInput } from '../multiplayer/client';
@@ -41,13 +42,13 @@ export class Game {
   app: HTMLElement; canvas: HTMLCanvasElement; renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); rig!: CameraRig; fx!: Effects; controls!: Controls; ui!: UI; hud!: Hud;
   state: State = 'menu'; arena: ArenaInst | null = null; arenaId = ''; env: THREE.Texture | null = null;
   fight: Fight | null = null; setup: FightSetup | null = null; mode: Mode | null = null; brain: Brain | null = null; lastMR: ModeResult | null = null; lastRes: FightResult | null = null;
-  rigs: (Rig | null)[] = [null, null]; anims: (Animator | null)[] = [null, null]; looks: (Appearance | null)[] = [null, null]; shows: Fighter[] = [];
+  rigs: (Rig | null)[] = [null, null, null]; anims: (Animator | null)[] = [null, null, null]; looks: (Appearance | null)[] = [null, null, null]; shows: Fighter[] = []; lessonRun: LessonRunner | null = null; refDummy: Fighter | null = null; refT = 0;
   you = 0; acc = 0; endT = 0; tPrev = 0; lastRender = 0; frame = 0; slowT = 0; slowScale = 1; tacticPauses = 2; showT = 0; dirtyScene = false; previewKey = '';
   rec: { a: InputFrame[]; b: InputFrame[]; dt: number[] } = { a: [], b: [], dt: [] }; replayFight: Fight | null = null; replayEnd = 0;
   // online
   online = new OnlineClient(); private localQ = new Map<number, InputFrame>(); private remoteQ = new Map<number, InputFrame>(); private onlineGo = false; private onlineEnd: { winner: number; method: string; reason: string } | null = null; stalled = 0;
   // perf
-  private ft: number[] = []; private fps = 60; private minFps = 60; private dyn = 1; private lowT = 0; private highT = 0; private perfAcc = 0; private stressT = 0; private stressLog: number[] = []; private fpsBox!: HTMLElement; private tmpV = new THREE.Vector3();
+  private ft: number[] = []; private fps = 60; private minFps = 60; private dyn = 1; private lowT = 0; private highT = 0; private lastAdapt = 0; private perfAcc = 0; private stressT = 0; private stressLog: number[] = []; private fpsBox!: HTMLElement; private tmpV = new THREE.Vector3();
   private trailT = [0, 0]; private dustT = [0, 0]; private drag = { on: false, x: 0 };
 
   constructor() {
@@ -57,7 +58,7 @@ export class Game {
     try { r = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: settings.antialias, powerPreference: 'high-performance', alpha: false }); }
     catch { this.app.innerHTML = '<div style="padding:30px;font:18px sans-serif">WebGL недоступен в этом браузере/устройстве.</div>'; throw new Error('no webgl'); }
     this.renderer = r; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05; r.outputColorSpace = THREE.SRGBColorSpace;
-    if (firstRun) { const d = detectPreset(); applyPreset(d.preset); markFirstRunDone(); setTimeout(() => this.ui.toast(`Графика подобрана автоматически: ${d.preset}`), 1500); }
+    if (firstRun) { const d = detectPreset(); applyPreset(d.preset); markFirstRunDone(); } // silent: no on-screen notice
     this.rig = new CameraRig(innerWidth / innerHeight); this.fx = new Effects(this.scene, this.rig.cam);
     const hudEl = document.getElementById('hud')!, fxEl = document.getElementById('fx')!, uiEl = document.getElementById('ui')!;
     this.controls = new Controls(this.app); this.hud = new Hud(hudEl, fxEl); this.fx.flash = (c, ms) => this.hud.flash(c, ms);
@@ -131,7 +132,7 @@ export class Game {
     const old = this.rigs[slot]; if (old) { this.scene.remove(old.root); old.dispose(); }
     const rig = buildFighter(look, settings.charQuality as 0 | 1 | 2); this.scene.add(rig.root); this.rigs[slot] = rig; this.looks[slot] = look; this.anims[slot] = new Animator(rig, gait);
   }
-  clearFighters() { for (let i = 0; i < 2; i++) { const r = this.rigs[i]; if (r) { this.scene.remove(r.root); r.dispose(); } this.rigs[i] = null; this.anims[i] = null; this.looks[i] = null; } }
+  clearFighters() { for (let i = 0; i < 3; i++) { const r = this.rigs[i]; if (r) { this.scene.remove(r.root); r.dispose(); } this.rigs[i] = null; this.anims[i] = null; this.looks[i] = null; } }
   preview(look: Appearance | null, gait?: Gait, stance: 1 | -1 = 1) {
     if (this.state !== 'menu') return;
     if (!look) { this.clearFighters(); return; }
@@ -143,6 +144,24 @@ export class Game {
   }
   private loadArenaShowroom() { if (this.arenaId !== 'club' && this.arenaId !== 'gym') this.loadArena('club'); }
 
+  // ------------------------------------------------------------------ referee
+  private loadReferee(on: boolean) {
+    const old = this.rigs[2]; if (old) { this.scene.remove(old.root); old.dispose(); this.rigs[2] = null; this.anims[2] = null; }
+    if (!on) { this.refDummy = null; return; }
+    const look: Appearance = { ...DEFAULT_APPEARANCE, skin: SKINS[1], hair: 'short', hairColor: '#2a2a2a', gloves: SKINS[1], shorts: '#111114', shoes: '#111114', shin: false, headgear: false, chest: false, mouthguard: false, accessory: 'none', height: 178, build: 'athletic', muscle: 0.4 };
+    const rig = buildFighter(look, settings.charQuality as 0 | 1 | 2, { shirt: '#f4f4f6', pants: '#14141a', tie: true }); this.scene.add(rig.root); this.rigs[2] = rig;
+    this.anims[2] = new Animator(rig, { bounce: 0.4, sway: 0.4, stride: 1, victory: 'arms' }); this.refDummy = mkFighter(0, { name: 'ref', stats: { power: 5, speed: 5, defense: 5, stamina: 5, accuracy: 5 }, height: 178 });
+  }
+  private updateReferee(f: Fight, dt: number) {
+    const r = this.rigs[2], a = this.anims[2], d = this.refDummy; if (!r || !a || !d) return;
+    const mx = (f.f[0].x + f.f[1].x) / 2, mz = (f.f[0].z + f.f[1].z) / 2, ang = this.rig.ang; this.refT += dt;
+    const tx = mx - Math.cos(ang) * 1.9, tz = mz - Math.sin(ang) * 1.9; d.x += (tx - d.x) * (1 - Math.exp(-3 * dt)); d.z += (tz - d.z) * (1 - Math.exp(-3 * dt));
+    const dx = mx - d.x, dz = mz - d.z, L = Math.max(1e-3, Math.hypot(dx, dz)); d.fx = dx / L; d.fz = dz / L; d.state = 'idle'; d.stance = 1;
+    a.update(d, dt);
+    const counting = f.f[0].state === 'down' || f.f[1].state === 'down';
+    if (counting) { r.j.uaR.rotation.set(-1.5 + Math.sin(this.refT * 9) * 0.55, 0, -0.45); r.j.faR.rotation.set(-0.5, 0, 0); r.j.uaL.rotation.set(-0.7, 0, 0.3); }
+  }
+
   // ------------------------------------------------------------------ fights
   startFight(setup: FightSetup) {
     this.ui.clear(); this.setup = setup; this.state = 'fight'; this.endT = 0; this.slowT = 0; this.tacticPauses = 2; this.rec = { a: [], b: [], dt: [] }; this.you = setup.online ? (this.online.match?.you ?? 0) : 0;
@@ -150,12 +169,25 @@ export class Game {
     let p0: FighterInit = setup.p0, p1: FighterInit = setup.p1;
     if (setup.restrict) p0 = restrictInit(p0, setup.restrict);
     const seed = setup.online ? this.online.match!.seed : (Math.random() * 2 ** 31) >>> 0;
-    this.fight = new Fight(p0, p1, setup.rules, seed); this.replayInit = { p0, p1, rules: setup.rules, seed };
+    const rules = { ...setup.rules }; if (!setup.online && rules.introTime === undefined) rules.introTime = settings.cinematic ? 6.5 : 2.4;
+    this.fight = new Fight(p0, p1, rules, seed); this.replayInit = { p0, p1, rules, seed };
     this.loadFighter(0, setup.look0, setup.gait0); this.loadFighter(1, setup.look1, setup.gait1);
     this.brain = setup.ai && !setup.local2p && !setup.online && !setup.dummy ? new Brain(setup.ai.profile, setup.ai.level, seed ^ 0x5bd1) : null;
     this.controls.setLocal2p(!!setup.local2p); this.controls.clearLatches(); this.controls.showTouch(this.controls.isTouchDevice());
-    this.hud.show(this.fight, this.you, !setup.online && !setup.rules.practice, [p0.name, p1.name]); this.hud.hint(null, this.fight);
-    this.rig.setMode('intro'); this.acc = 0; this.hud.banner(setup.title, '', 2200);
+    this.hud.show(this.fight, this.you, !setup.online && !setup.rules.practice, [p0.name, p1.name]);
+    this.lessonRun = null; this.loadReferee(!setup.rules.practice && !setup.dummy);
+    if (setup.lesson && LESSON_BY_ID[setup.lesson]) {
+      const lr = new LessonRunner(LESSON_BY_ID[setup.lesson]); this.lessonRun = lr;
+      lr.onDone = () => { if (!profile.lessonsDone.includes(lr.lesson.id)) { profile.lessonsDone.push(lr.lesson.id); saveProfile(); } this.hud.pop('УРОК ПРОЙДЕН', 'good'); audio.win(); };
+      this.hud.onLesson = a => this.lessonAction(a);
+    }
+    this.rig.introDur = rules.introTime ?? 2.4; this.rig.setMode('intro'); this.acc = 0;
+    if (!setup.lesson) this.hud.banner(setup.title, '', 2200);
+    if ((rules.introTime ?? 0) > 4 && !setup.online) {
+      const info = (i: FighterInit) => `${Math.round(i.height)} см${i.weight ? ' · ' + Math.round(i.weight) + ' кг' : ''}`;
+      setTimeout(() => this.state === 'fight' && this.hud.intro({ name: p0.name, info: info(p0) }, { name: p1.name, info: info(p1) }, 5200), 700);
+      audio.say(`Леди и джентльмены! Бой по правилам кикбоксинга. В синем углу — ${p0.name}. В красном углу — ${p1.name}.`);
+    }
     if (setup.sub) setTimeout(() => this.hud.pop(setup.sub!), 400);
     audio.init(); audio.music(settings.vMusic > 0, true); audio.cheer(0.4);
     if (settings.tutorial && profile.stats.fights === 0 && !setup.online) { const tips = ['Стик + РУКА / НОГА = направленные удары', 'БЛОК удерживайте, стик вниз — низкий блок', 'УКЛОН в момент удара — идеальное уклонение']; tips.forEach((t, i) => setTimeout(() => this.state === 'fight' && this.hud.pop(t, 'blue'), 3800 + i * 2600)); }
@@ -164,7 +196,7 @@ export class Game {
   private replayInit: { p0: FighterInit; p1: FighterInit; rules: FightSetup['rules']; seed: number } | null = null;
 
   private toInput(p: Pad, id: number): InputFrame {
-    return { fwd: p.x * (id === 0 ? 1 : -1), side: p.y, punch: p.punch, kick: p.kick, block: p.block, dodge: p.dodge, special: p.special, clinch: p.clinch, dash: p.dash, stance: p.stance };
+    return { fwd: p.x * (id === 0 ? 1 : -1), side: p.y, strike: p.strike, block: p.block, blockLow: p.blockLow, dodge: p.dodge, clinch: p.clinch, dash: p.dash, stance: p.stance };
   }
   private quant(i: InputFrame): InputFrame { const e = encodeInput(i); return decodeInput(e.m, e.x, e.y); }
 
@@ -186,7 +218,9 @@ export class Game {
   }
 
   private finishFight() {
-    const f = this.fight!, res = f.result!, setup = this.setup!; this.state = 'result'; this.lastRes = res; this.controls.showTouch(false); this.hud.hide(); this.rig.setMode('fight');
+    const f = this.fight!, res = f.result!, setup = this.setup!;
+    if (setup.lesson) { this.toMenu(); this.ui.openTraining(); return; }
+    this.state = 'result'; this.lastRes = res; this.controls.showTouch(false); this.hud.hide(); this.rig.setMode('fight');
     let mr: ModeResult;
     if (setup.online) {
       const r = this.onlineEnd; const final: FightResult = { ...res, winner: r ? r.winner : res.winner, method: (r?.method as FightResult['method']) ?? res.method };
@@ -209,8 +243,10 @@ export class Game {
 
   // ------------------------------------------------------------------ events
   private onEvent(ev: SimEvent, f: Fight) {
+    this.lessonRun?.onEvent(ev, f, this.you);
     const mine = ev.who === this.you || ev.target === this.you, n = (ev.power ?? 0);
     switch (ev.type) {
+      case 'comboStale': if (ev.who === this.you) this.hud.pop('КОМБО УСТАРЕЛО — МЕНЯЙТЕ СЕРИИ', 'blue'); break;
       case 'swing': audio.swing(MOVES[ev.moveId!]?.type === 'kick'); break;
       case 'hit': {
         const kick = MOVES[ev.moveId ?? '']?.type === 'kick', heavy = n > 0.1;
@@ -268,7 +304,7 @@ export class Game {
 
   private fightFrame(real: number) {
     const f = this.fight!; if (!f) return;
-    let scale = settings.gameSpeed;
+    let scale = settings.gameSpeed; if (this.lessonRun?.demoing) scale *= 0.6;
     if (this.slowT > 0) { this.slowT -= real; scale *= this.slowScale; }
     if (this.setup?.online) {
       if (this.onlineGo) this.onlineSteps(real); else this.rig.update(real, f.f[0], f.f[1]);
@@ -277,19 +313,25 @@ export class Game {
       while (this.acc >= sdt && n++ < 6) { this.acc -= sdt; this.simTick(f, sdt); }
       if (n >= 6) this.acc = 0;
     }
-    this.animate(f, real, false);
+    this.animate(f, real, false); this.updateReferee(f, real);
     const focus = f.phase === 'over' && f.result && f.result.winner >= 0 && settings.cinematic && (f.result.method === 'KO' || f.result.method === 'TKO') ? f.f[1 - f.result.winner] : undefined;
     if (focus && this.rig.mode !== 'replay') this.rig.setMode('replay'); else if (!focus && f.phase === 'round' && this.rig.mode === 'intro' && !settings.cinematic) this.rig.setMode('fight');
     this.rig.update(real, f.f[0], f.f[1], focus);
-    this.hud.update(f); this.hudHint(f);
+    this.hud.update(f); if (this.lessonRun && f.tick % 6 === 0) this.hud.lesson(this.lessonRun.view(), f.dist());
     if (f.phase === 'over') { this.endT += real; if (this.endT > (f.result && (f.result.method === 'KO' || f.result.method === 'TKO') ? 4.6 : 3.2) && !(this.setup?.online && !this.onlineEnd && this.endT < 8)) this.finishFight(); }
   }
-  private hudHint(f: Fight) { const id = this.setup?.combo; if (id && f.tick % 6 === 0) this.hud.hint(COMBO_BY_ID[id] ?? null, f); }
+  private lessonAction(a: 'demo' | 'next' | 'exit') {
+    if (!this.lessonRun || !this.fight) return;
+    if (a === 'demo') this.lessonRun.startDemo(this.fight);
+    else if (a === 'next') { const n = nextLesson(this.lessonRun.lesson.id); if (n) { this.mode = MODES.training(n.id); this.startFight(this.mode.first()); } else this.quitFight(); }
+    else this.quitFight();
+  }
 
   private simTick(f: Fight, dt: number) {
     const s = this.setup!; const p0 = this.controls.poll(0, dt); const i0 = this.toInput(p0, 0);
     let i1: InputFrame;
     if (s.local2p) i1 = this.toInput(this.controls.poll(1, dt), 1);
+    else if (this.lessonRun) i1 = this.lessonRun.trainerInput(f, dt);
     else if (this.brain) i1 = this.brain.think(f.f[1], f.f[0], f, dt);
     else i1 = emptyInput();
     if (this.rec.a.length < 60 * 60 * 12) { this.rec.a.push(i0); this.rec.b.push(i1); this.rec.dt.push(dt); }
@@ -332,7 +374,7 @@ export class Game {
       const rig = this.rigs[i]!, m = fi.move;
       if (fi.state === 'attack' && m && fi.t > fi.wu * 0.7 && fi.t < fi.wu + fi.ac + 0.06) {
         const lead = fi.stance === 1, hand = ['cross', 'rHook', 'rUpper', 'counter'].includes(m.id) ? (lead ? 'gloveR' : 'gloveL') : (lead ? 'gloveL' : 'gloveR');
-        const rear = lead ? 'footR' : 'footL', front = lead ? 'footL' : 'footR', limb = m.type === 'punch' ? hand : ['frontKick', 'sideKick'].includes(m.id) ? front : rear;
+        const rear = lead ? 'footR' : 'footL', front = lead ? 'footL' : 'footR', limb = m.type === 'punch' ? hand : ['frontKick', 'sideKick', 'midKickLead', 'lowKickLead'].includes(m.id) ? front : rear;
         (rig.tips as unknown as Record<string, THREE.Object3D>)[limb].getWorldPosition(this.tmpV); m.type === 'punch' ? this.fx.handTrail(this.tmpV.x, this.tmpV.y, this.tmpV.z) : this.fx.footTrail(this.tmpV.x, this.tmpV.y, this.tmpV.z);
       }
       if ((fi.state === 'dash' || fi.state === 'dodge') && (this.dustT[i] -= dt) < 0) { this.dustT[i] = 0.06; this.fx.speedTrail(fi.x, 1.1, fi.z); this.fx.dust(fi.x, fi.z, 1); }
@@ -349,12 +391,13 @@ export class Game {
     if (this.state !== 'fight' && this.state !== 'menu') return;
     const target = settings.fpsCap || 60;
     if (settings.dynamicRes && this.fps < target * 0.8) { this.lowT++; this.highT = 0; } else if (this.fps >= target * 0.97) { this.highT++; this.lowT = 0; } else { this.lowT = 0; this.highT = 0; }
-    if (this.lowT >= 2) { this.lowT = 0; if (this.dyn > 0.6) { this.dyn = Math.max(0.6, this.dyn - 0.1); this.applyRender(); } else if (settings.mode === 'auto') this.autoDowngrade(); }
-    if (this.highT >= 6 && this.dyn < 1) { this.highT = 0; this.dyn = Math.min(1, this.dyn + 0.05); this.applyRender(); }
+    if (this.lowT >= 3 && performance.now() - this.lastAdapt > 4000) { this.lowT = 0; this.lastAdapt = performance.now(); if (this.dyn > 0.65) { this.dyn = Math.max(0.65, this.dyn - 0.05); this.applyRender(); } else if (settings.mode === 'auto') this.autoDowngrade(); }
+    if (this.highT >= 8 && this.dyn < 1 && performance.now() - this.lastAdapt > 4000) { this.highT = 0; this.lastAdapt = performance.now(); this.dyn = Math.min(1, this.dyn + 0.05); this.applyRender(); }
   }
+  /** Silent: no on-screen message. Heavy changes (shadows) only between fights so nothing visibly "pops" mid-fight. */
   private autoDowngrade() {
-    if (settings.shadows > 0) setSettings({ shadows: (settings.shadows - 1) as Settings['shadows'] }); else if (settings.particles > 20) setSettings({ particles: settings.particles - 20 }); else if (settings.effects > 0) setSettings({ effects: (settings.effects - 1) as Settings['effects'] });
-    this.ui.toast('Качество снижено автоматически (низкий FPS)');
+    if (settings.particles > 20) setSettings({ particles: settings.particles - 10 });
+    else if (this.state !== 'fight') { if (settings.shadows > 0) setSettings({ shadows: (settings.shadows - 1) as Settings['shadows'] }); else if (settings.effects > 0) setSettings({ effects: (settings.effects - 1) as Settings['effects'] }); }
   }
   perfStats() {
     const i = this.renderer.info, mem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;

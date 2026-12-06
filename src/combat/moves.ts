@@ -40,6 +40,8 @@ add(M('lowKick', 'Low Kick', 'kick', 'legs', [0.16, 0.12, 0.28], 1.3, 8, 9, { co
 add(M('midKick', 'Middle Kick', 'kick', 'body', [0.18, 0.12, 0.30], 1.35, 11, 11, { cosA: 0.85, knock: 0.5, stun: 0.34, poseW: 'midW', poseA: 'midA' }));
 add(M('highKick', 'High Kick', 'kick', 'head', [0.22, 0.14, 0.34], 1.45, 14, 14, { cosA: 0.84, knock: 0.6, stun: 0.4, poseW: 'highW', poseA: 'highA', unlock: 2 }));
 add(M('roundhouse', 'Roundhouse Kick', 'kick', 'head', [0.24, 0.14, 0.38], 1.4, 16, 15, { cosA: 0.8, knock: 0.75, stun: 0.45, poseW: 'roundW', poseA: 'roundA', unlock: 3 }));
+add(M('midKickLead', 'Middle Kick (передняя нога)', 'kick', 'body', [0.16, 0.12, 0.28], 1.3, 9, 10, { cosA: 0.85, knock: 0.45, stun: 0.32, poseW: 'midLeadW', poseA: 'midLeadA' }));
+add(M('lowKickLead', 'Low Kick (передняя нога)', 'kick', 'legs', [0.14, 0.12, 0.26], 1.25, 7, 8, { cosA: 0.85, knock: 0.3, stun: 0.28, poseW: 'lowLeadW', poseA: 'lowLeadA' }));
 add(M('frontKick', 'Front Kick', 'kick', 'body', [0.15, 0.10, 0.26], 1.55, 7, 8, { cosA: 0.92, knock: 0.8, stun: 0.25, poseW: 'frontW', poseA: 'frontA' }));
 add(M('sideKick', 'Side Kick', 'kick', 'body', [0.22, 0.12, 0.34], 1.5, 13, 12, { cosA: 0.9, knock: 0.9, stun: 0.38, poseW: 'sideW', poseA: 'sideA', unlock: 4 }));
 add(M('pushKick', 'Push Kick', 'kick', 'body', [0.14, 0.10, 0.28], 1.5, 4, 7, { cosA: 0.92, accuracy: 0.9, knock: 1.3, stun: 0.12, poseW: 'pushW', poseA: 'pushA' }));
@@ -50,39 +52,3 @@ add(M('jumpKick', 'Jumping Kick', 'kick', 'head', [0.30, 0.16, 0.48], 1.9, 18, 2
 export const PUNCH_IDS = Object.values(MOVES).filter(m => m.type === 'punch').map(m => m.id);
 export const KICK_IDS = Object.values(MOVES).filter(m => m.type === 'kick').map(m => m.id);
 
-/** Shadow-Fight style directional selection. fwd: +1 toward opponent. side: +1 stick up, -1 stick down. */
-export function selectMove(kind: MoveType, fwd: number, side: number, special: boolean, afterJab: boolean): string {
-  const up = side > 0.5, down = side < -0.5, f = fwd > 0.5, b = fwd < -0.5;
-  if (kind === 'punch') {
-    if (special) return 'combination';
-    if (up) return f ? 'rHook' : 'lHook';
-    if (down) return b ? 'lUpper' : f ? 'rUpper' : 'body';
-    if (f) return 'cross';
-    if (b) return 'counter';
-    return afterJab ? 'doubleJab' : 'jab';
-  }
-  if (special) return 'jumpKick';
-  if (up) return f ? 'sideKick' : b ? 'spinningBack' : 'highKick';
-  if (down) return f ? 'frontKick' : b ? 'knee' : 'lowKick';
-  if (f) return 'roundhouse';
-  if (b) return 'pushKick';
-  return 'midKick';
-}
-
-/** Inverse table: which input produces which move (used by the AI and the training hints). */
-export const MOVE_INPUT: Record<string, { kind: MoveType; fwd: number; side: number; special: boolean }> = {};
-for (const kind of ['punch', 'kick'] as MoveType[])
-  for (const special of [false, true])
-    for (const fwd of [0, 1, -1])
-      for (const side of [0, 1, -1]) {
-        const id = selectMove(kind, fwd, side, special, false);
-        if (!MOVE_INPUT[id]) MOVE_INPUT[id] = { kind, fwd, side, special };
-      }
-MOVE_INPUT['doubleJab'] = { kind: 'punch', fwd: 0, side: 0, special: false };
-
-export const DIR_ARROW = (id: string): string => {
-  const i = MOVE_INPUT[id]; if (!i) return '';
-  const a = i.side > 0 ? '↑' : i.side < 0 ? '↓' : '';
-  const b = i.fwd > 0 ? '→' : i.fwd < 0 ? '←' : '';
-  return (i.special ? '★' : '') + a + b;
-};

@@ -64,8 +64,8 @@ export function proportions(a: Appearance) {
   const w = (a.weight / (a.height - 100)) / 0.95; // weight index
   const m = a.muscle;
   return {
-    scale: h, shoulder: 0.36 * h * (0.92 + 0.12 * bulk + 0.1 * m), waist: 0.27 * h * (0.85 + 0.2 * w * bulk), chestDepth: 0.2 * h * (0.9 + 0.2 * bulk + 0.1 * m),
-    arm: 0.052 * h * (0.85 + 0.35 * m + 0.1 * bulk), thigh: 0.085 * h * (0.85 + 0.25 * m + 0.15 * bulk), calf: 0.058 * h * (0.9 + 0.2 * m),
+    scale: h, shoulder: 0.33 * h * (0.94 + 0.1 * bulk + 0.08 * m), waist: 0.25 * h * (0.85 + 0.2 * w * bulk), chestDepth: 0.2 * h * (0.9 + 0.15 * bulk + 0.08 * m),
+    arm: 0.043 * h * (0.85 + 0.35 * m + 0.1 * bulk), thigh: 0.075 * h * (0.85 + 0.25 * m + 0.15 * bulk), calf: 0.05 * h * (0.9 + 0.2 * m),
     headSize: 0.115 * (0.95 + 0.05 * h), legLen: 0.92 + (a.build === 'lean' ? 0.04 : 0), armLen: 1 + (a.build === 'lean' ? 0.03 : 0),
     reachMul: clampN(0.92 + (a.height - 160) * 0.003, 0.9, 1.15),
   };

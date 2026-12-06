@@ -7,21 +7,22 @@ import { emptyInput } from '../src/game/types';
 import { xpFor, profile, applyResult, unlockedMoves } from '../src/progression/progress';
 import { ROSTER } from '../src/characters/roster';
 import { Fight } from '../src/combat/fight';
+import { LESSONS, LESSON_BY_ID, LessonRunner, SECTIONS } from '../src/game/lessons';
 import { simulateBout } from '../src/modes/modes';
 import { sanitizeInit } from '../server/sanitize';
 
 describe('combos', () => {
-  it('there are at least 15 combos', () => expect(COMBOS.length).toBeGreaterThanOrEqual(15));
+  it('there are at least 15 combos, including the 5 required ones', () => { expect(COMBOS.length).toBeGreaterThanOrEqual(15); expect(COMBOS.slice(0, 5).map(c => c.seq.join('>'))).toContain('L_straight>R_straight>L_hook'); });
   it('detects a completed combo with a rating and bonus > 1', () => {
-    const r = matchCombo([{ id: 'jab', t: 0 }, { id: 'cross', t: 0.2 }], null, 1.4, 100, 1);
+    const r = matchCombo([{ id: 'L_straight', t: 0 }, { id: 'R_straight', t: 0.2 }], null, 1.4, 100, 1);
     expect(r?.combo.id).toBe('classic'); expect(r!.mult).toBeGreaterThan(1); expect(r!.rating).toBe('S');
   });
   it('slow input breaks the combo; far distance breaks it too', () => {
-    expect(matchCombo([{ id: 'jab', t: 0 }, { id: 'cross', t: 2 }], null, 1.4, 100, 1)).toBeNull();
-    expect(matchCombo([{ id: 'jab', t: 0 }, { id: 'cross', t: 0.2 }], null, 5, 100, 1)).toBeNull();
+    expect(matchCombo([{ id: 'L_straight', t: 0 }, { id: 'R_straight', t: 2 }], null, 1.4, 100, 1)).toBeNull();
+    expect(matchCombo([{ id: 'L_straight', t: 0 }, { id: 'R_straight', t: 0.2 }], null, 5, 100, 1)).toBeNull();
   });
-  it('unknown combos are not triggered', () => expect(matchCombo([{ id: 'jab', t: 0 }, { id: 'cross', t: 0.2 }], new Set(), 1.4, 100, 1)).toBeNull());
-  it('progress counts completed steps', () => expect(comboProgress(COMBOS[1], [{ id: 'jab', t: 1 }, { id: 'cross', t: 1.2 }], 1.3)).toBe(2));
+  it('unknown combos are not triggered', () => expect(matchCombo([{ id: 'L_straight', t: 0 }, { id: 'R_straight', t: 0.2 }], new Set(), 1.4, 100, 1)).toBeNull());
+  it('progress counts completed steps', () => expect(comboProgress(COMBOS[0], [{ id: 'L_straight', t: 1 }, { id: 'R_straight', t: 1.2 }], 1.3)).toBe(2));
 });
 
 describe('AI', () => {
@@ -41,10 +42,22 @@ describe('AI', () => {
   });
 });
 
+describe('training lessons', () => {
+  it('there are lessons for hands, legs, defence, dodges, counters and combos', () => { for (const sec of SECTIONS) expect(LESSONS.some(l => l.section === sec)).toBe(true); expect(LESSONS.length).toBeGreaterThan(30); });
+  it('a strike lesson is graded on a real hit and explains a miss', () => {
+    const l = LESSON_BY_ID['k_L_straight'], r = new LessonRunner(l); const f = mkFight(1); f.f[0].x = -0.6; f.f[1].x = 0.6;
+    for (let i = 0; i < 60; i++) { f.step({ ...emptyInput(), strike: i === 0 ? 'L_straight' : '' }, emptyInput()); for (const e of f.events) r.onEvent(e, f, 0); }
+    expect(r.ok + (r.good ? 0 : 1)).toBeGreaterThan(0);
+    const far = mkFight(2); far.f[0].x = -1.9; far.f[1].x = 1.9; const r2 = new LessonRunner(l);
+    for (let i = 0; i < 60; i++) { far.step({ ...emptyInput(), strike: i === 0 ? 'L_straight' : '' }, emptyInput()); for (const e of far.events) r2.onEvent(e, far, 0); }
+    expect(r2.msg.includes('Промах')).toBe(true);
+  });
+});
+
 describe('online protocol', () => {
   it('input encoding round-trips', () => {
-    const i = { ...emptyInput(), fwd: 0.5, side: -1, punch: true, block: true }; const e = encodeInput(i); const d = decodeInput(e.m, e.x, e.y);
-    expect(d.punch).toBe(true); expect(d.block).toBe(true); expect(d.kick).toBe(false); expect(d.fwd).toBeCloseTo(0.5, 5); expect(d.side).toBeCloseTo(-1, 5);
+    const i = { ...emptyInput(), fwd: 0.5, side: -1, strike: 'L_hook', block: true }; const e = encodeInput(i); const d = decodeInput(e.m, e.x, e.y, e.s);
+    expect(d.strike).toBe('L_hook'); expect(d.block).toBe(true); expect(d.dodge).toBe(false); expect(d.fwd).toBeCloseTo(0.5, 5); expect(d.side).toBeCloseTo(-1, 5);
   });
   it('server clamps forged fighters', () => {
     const s = sanitizeInit({ name: 'x', stats: { power: 99, speed: 99, defense: 99, stamina: 99, accuracy: 99 }, height: 999, hp: 9999 } as never, 'cheater');

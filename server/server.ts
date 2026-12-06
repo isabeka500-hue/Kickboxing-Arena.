@@ -75,8 +75,8 @@ wss.on('connection', ws => {
       case 'in': {
         const room = c.room, slot = c.slot; if (!room || slot === undefined || !room.started || room.done) break;
         const f = Math.floor(Number(m.f)); if (!Number.isFinite(f) || f < room.frame || f > room.frame + 90 || room.inputs[slot].has(f)) break;
-        const inp = decodeInput(Number(m.m) | 0, Number(m.x) | 0, Number(m.y) | 0); room.inputs[slot].set(f, inp); c.lastIn = Date.now();
-        send(room.players[1 - slot], { t: 'in', f, m: Number(m.m) | 0, x: Number(m.x) | 0, y: Number(m.y) | 0 });
+        const inp = decodeInput(Number(m.m) | 0, Number(m.x) | 0, Number(m.y) | 0, Number(m.s) | 0); room.inputs[slot].set(f, inp); c.lastIn = Date.now();
+        send(room.players[1 - slot], { t: 'in', f, m: Number(m.m) | 0, x: Number(m.x) | 0, y: Number(m.y) | 0, s: Number(m.s) | 0 });
         advance(room); break;
       }
       case 'h': {

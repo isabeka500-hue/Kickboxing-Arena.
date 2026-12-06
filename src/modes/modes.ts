@@ -12,7 +12,7 @@ export interface FightSetup {
   modeId: string; title: string; sub?: string;
   p0: FighterInit; p1: FighterInit; look0: Appearance; look1: Appearance; gait0: Gait; gait1: Gait; id0: string; id1: string;
   rules: Rules; arena: string; ai: { profile: string; level: number } | null; dummy?: boolean;
-  local2p?: boolean; online?: boolean; combo?: string; bonus: number; restrict?: 'punch' | 'kick';
+  local2p?: boolean; online?: boolean; lesson?: string; bonus: number; restrict?: 'punch' | 'kick';
 }
 export interface ModeResult { lines: string[]; rewards: Rewards | null; next?: FightSetup; end: boolean; won: boolean }
 export interface Mode { id: string; title: string; first(): FightSetup; after(res: FightResult): ModeResult }
@@ -58,10 +58,10 @@ const winLine = (res: FightResult) => res.winner === 0 ? 'Победа!' : res.w
 const settle = (res: FightResult, opp: string, mode: string, bonus: number) => applyResult(res, opp, mode, bonus);
 
 // ---------------------------------------------------------------- 1 training
-function training(combo?: string): Mode {
+function training(lesson?: string): Mode {
   return {
     id: 'training', title: 'Тренировка',
-    first: () => build('training', 'Тренировка', ROSTER_BY_ID['monk'], { arena: 'gym', dummy: true, ai: null, combo, rules: rules({ practice: true, rounds: 99, roundTime: 9999, koEnabled: false }), bonus: 0 }),
+    first: () => build('training', 'Тренировка', ROSTER_BY_ID['monk'], { arena: 'gym', dummy: true, ai: null, lesson, oppInit: { name: 'Тренер' }, meInit: { unlocked: null, combos: null }, rules: rules({ practice: true, rounds: 99, roundTime: 9999, koEnabled: false, introTime: 0.6 }), bonus: 0 }),
     after: res => ({ lines: [`Серия: ${res.st[0].maxCombo}`, `Комбинаций выполнено: ${res.st[0].combos}`], rewards: res.st[0].combos ? gain({ xp: res.st[0].combos * 6, money: 0, levelUps: [], newMoves: [], newCombos: [], achievements: [], lines: [] }, res.st[0].combos * 6, 0) : null, end: true, won: true }),
   };
 }

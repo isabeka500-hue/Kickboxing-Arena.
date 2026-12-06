@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { settings } from '../settings/settings';
-import { INTRO_T } from '../combat/fight';
 
 const ease = (t: number) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 export type CamMode = 'fight' | 'intro' | 'replay' | 'showroom';
@@ -8,14 +7,14 @@ export type CamMode = 'fight' | 'intro' | 'replay' | 'showroom';
 /** Dynamic fight camera: follows and frames both fighters, auto-orbits when they circle, shakes and punches in on big hits. */
 export class CameraRig {
   cam: THREE.PerspectiveCamera;
-  mode: CamMode = 'fight'; t = 0; ang = Math.PI / 2; shake = 0; kick = 0;
+  mode: CamMode = 'fight'; t = 0; introDur = 2.4; ang = Math.PI / 2; shake = 0; kick = 0;
   private pos = new THREE.Vector3(0, 2, 6); private look = new THREE.Vector3(0, 1.2, 0);
   private tmp = new THREE.Vector3(); private baseFov = 40;
   showAng = 0.6; showDist = 3.4; showY = 1.1; // showroom, user-draggable
   constructor(aspect: number) { this.cam = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.1, 80); }
   resize(aspect: number) { this.cam.aspect = aspect; this.cam.updateProjectionMatrix(); }
   setMode(m: CamMode) { this.mode = m; this.t = 0; }
-  impact(power: number) { this.shake = Math.min(1, this.shake + power * 1.5); if (settings.hitZoom && settings.cinematic) this.kick = Math.min(1, this.kick + power * 2); }
+  impact(power: number) { this.shake = Math.min(0.7, this.shake + power * 0.9); if (settings.hitZoom && settings.cinematic) this.kick = Math.min(1, this.kick + power * 2); }
 
   update(dt: number, a: { x: number; z: number }, b: { x: number; z: number }, focus?: { x: number; z: number }) {
     this.t += dt;
@@ -36,7 +35,7 @@ export class CameraRig {
     const nx = Math.cos(this.ang), nz = Math.sin(this.ang);
     this.tmp.set(midx + nx * dist, h, midz + nz * dist);
     if (this.mode === 'intro' && settings.cinematic) {
-      const p = this.t / INTRO_T, oa = this.ang + (1 - ease(p)) * 1.6;
+      const p = Math.min(1, this.t / this.introDur), oa = this.ang + (1 - ease(p)) * 1.6;
       this.tmp.lerp(new THREE.Vector3(midx + Math.cos(oa) * (dist + 1.5), 1.6 + (1 - ease(p)) * 1.2, midz + Math.sin(oa) * (dist + 1.5)), 1 - ease(p));
     } else if (this.mode === 'replay' && focus) {
       const ra = this.t * 0.5 + this.ang; this.tmp.set(focus.x + Math.cos(ra) * 3.4, 1.4, focus.z + Math.sin(ra) * 3.4);

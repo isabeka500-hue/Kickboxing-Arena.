@@ -93,3 +93,23 @@ table{border-collapse:collapse;width:100%;font-size:14px}th{font:700 11px var(--
 .num{font:900 22px var(--disp);color:var(--tape)}.kv{display:flex;justify-content:space-between;font-size:13px;padding:3px 0;border-bottom:1px solid #223060}.kv b{color:var(--tape)}
 .chipbtn{font:900 12px var(--disp);padding:6px 10px;border:2px solid var(--line);background:var(--panel);color:var(--text);cursor:pointer;min-height:34px}.chipbtn.on{border-color:var(--tape);background:var(--panel2)}
 .live{font:700 22px var(--disp);color:var(--good)}
+/* ---- v2: touch buttons and HUD layout fixes ---- */
+.tbtn{font:800 9px var(--disp);letter-spacing:.03em;gap:0}.tbtn i{font-size:1.5em}.tbtn span{margin-top:1px;line-height:1}
+.tbtn.h{border-color:rgba(255,120,120,.75);background:rgba(120,25,35,.5)}.tbtn.l{border-color:rgba(255,210,63,.75);background:rgba(110,85,10,.5)}.tbtn.d{border-color:rgba(125,208,255,.75);background:rgba(20,60,110,.5)}
+.tbtn.down{background:rgba(255,210,63,.7)}
+.banner{top:15%!important;font-size:clamp(26px,5.5vw,58px)!important;opacity:.95}
+.banner.ko{font-size:clamp(34px,7vw,76px)!important}
+.pop{top:21%!important}
+.mid .btnrow{display:flex;gap:6px;justify-content:center;margin-top:5px;pointer-events:auto}
+.mid .btnrow button{height:32px;min-width:38px;border-radius:16px;background:rgba(20,29,58,.75);border:2px solid #fff6;color:#fff;font:900 10px var(--disp);letter-spacing:.06em;padding:0 10px}
+.mini .pts{color:var(--tape)}
+.lesson{position:absolute;left:calc(12px + var(--safe-l));top:calc(104px + var(--safe-t));width:min(290px,34vw);background:rgba(11,18,38,.9);border:1px solid var(--line);border-left:4px solid var(--tape);padding:8px 10px;pointer-events:auto;font-size:12px;max-height:46vh;overflow:hidden}
+.lesson h4{margin:0 0 3px;font:900 14px var(--disp);letter-spacing:.05em;text-transform:uppercase;color:var(--tape)}.lesson .st1{color:var(--mute);margin:2px 0}
+.lesson .steps{display:flex;gap:4px;flex-wrap:wrap;margin:4px 0}.lesson .steps .chip{font-size:11px;padding:3px 7px}
+.lesson .res{margin-top:4px;font-weight:700;min-height:16px}.lesson .res.ok{color:var(--good)}.lesson .res.no{color:var(--bad)}
+.lesson .dist{height:6px;background:#0a1020;margin:4px 0;position:relative}.lesson .dist i{position:absolute;top:0;bottom:0;background:rgba(79,227,160,.55)}.lesson .dist b{position:absolute;top:-3px;width:3px;height:12px;background:#fff}
+.lesson .dots{display:flex;gap:4px;margin:3px 0}.lesson .dots i{width:14px;height:6px;background:#fff3;transform:skewX(-20deg)}.lesson .dots i.on{background:var(--good)}
+.lesson .row2{display:flex;gap:5px;margin-top:5px}.lesson .row2 button{flex:1;font:900 10px var(--disp);letter-spacing:.05em;padding:6px 4px;background:var(--panel2);border:1px solid var(--line);color:#fff;min-height:30px}
+.intro{position:absolute;left:50%;bottom:calc(14px + var(--safe-b));transform:translateX(-50%);display:flex;gap:22px;align-items:flex-end;pointer-events:none;animation:cardIn .5s both}
+.intro .who{background:rgba(11,18,38,.85);border-bottom:4px solid var(--blue);padding:6px 16px;min-width:200px}.intro .who.r{border-bottom-color:var(--red);text-align:right}.intro b{font:900 20px var(--disp);letter-spacing:.06em;text-transform:uppercase;display:block}.intro span{color:var(--mute);font-size:12px}
+.tbtn{backdrop-filter:none}

@@ -83,23 +83,27 @@ export function buildArena(spec: ArenaSpec): ArenaInst {
     const n = spec.id === 'champ' || spec.id === 'intl' ? 4 : 2;
     for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + 0.4, b = mesh(new THREE.PlaneGeometry(7, 2.3), bm, Math.cos(a) * 15, 5.2, Math.sin(a) * 15); b.lookAt(0, 4, 0); }
   }
-  // --- crowd (instanced, cheap): bodies + heads in tiers
+  // --- stands (stepped treads + risers) and the crowd seated on them (instanced, cheap)
   const N = Math.round(spec.crowd * (0.3 + 0.7 * settings.objects) * [0.5, 0.8, 1][settings.envQuality]);
   let crowdBody: THREE.InstancedMesh | null = null, crowdHead: THREE.InstancedMesh | null = null; const base: { x: number; y: number; z: number; p: number }[] = [];
   const dummy = new THREE.Object3D();
   if (N > 0) {
-    const bg = keep(new THREE.CapsuleGeometry(0.17, 0.5, 2, 6)), hg = keep(new THREE.SphereGeometry(0.13, 6, 5));
+    const rows = spec.kind === 'open' ? 3 : 6, standMat = mat('#1e2230', 0.9), riserMat = mat('#141722', 0.95); riserMat.side = THREE.DoubleSide;
+    for (let k = 0; k < rows; k++) {
+      const rin = 7.2 + k * 1.2, rout = rin + 1.2, h = 0.45 + k * 0.5, hPrev = k === 0 ? -0.5 : 0.45 + (k - 1) * 0.5;
+      mesh(new THREE.RingGeometry(rin, rout, 64, 1), standMat, 0, h, 0).rotation.x = -Math.PI / 2;
+      mesh(new THREE.CylinderGeometry(rin, rin, h - hPrev, 64, 1, true), riserMat, 0, (h + hPrev) / 2, 0);
+    }
+    mesh(new THREE.CylinderGeometry(7.2 + rows * 1.2, 7.2 + rows * 1.2, 9, 64, 1, true), riserMat, 0, 4, 0);
+    const bg = keep(new THREE.CapsuleGeometry(0.17, 0.34, 4, 10)), hg = keep(new THREE.SphereGeometry(0.115, 10, 8));
     crowdBody = new THREE.InstancedMesh(bg, keep(new THREE.MeshStandardMaterial({ roughness: 0.9 })), N); crowdHead = new THREE.InstancedMesh(hg, keep(new THREE.MeshStandardMaterial({ roughness: 0.8 })), N);
-    const pal = ['#d62828', '#3d7bff', '#ffd23f', '#2a9d8f', '#e9ecef', '#7209b7', '#fb8500', '#222'], skins = ['#f1c9a5', '#c68642', '#7a4a2b', '#e0ac82'], col = new THREE.Color();
-    const rows = spec.kind === 'open' ? 3 : 6; const per = Math.ceil(N / rows);
+    const pal = ['#d62828', '#3d7bff', '#ffd23f', '#2a9d8f', '#e9ecef', '#7209b7', '#fb8500', '#222'], skins = ['#f1c9a5', '#c68642', '#7a4a2b', '#e0ac82'], col = new THREE.Color(), per = Math.ceil(N / rows);
     for (let i = 0; i < N; i++) {
-      const row = i % rows, k = Math.floor(i / rows), a = (k / per) * Math.PI * 2 + row * 0.2, r = (spec.kind === 'open' ? 7.5 : 7.6) + row * 1.1;
-      base.push({ x: Math.cos(a) * r, y: 0.4 + row * 0.55, z: Math.sin(a) * r, p: Math.random() * 6.28 });
+      const row = i % rows, k = Math.floor(i / rows), a = (k / per) * Math.PI * 2 + row * 0.13, r = 7.2 + row * 1.2 + 0.62, h = 0.45 + row * 0.5;
+      base.push({ x: Math.cos(a) * r, y: h + 0.34, z: Math.sin(a) * r, p: Math.random() * 6.28 });
       crowdBody.setColorAt(i, col.set(pal[(Math.random() * pal.length) | 0])); crowdHead.setColorAt(i, col.set(skins[(Math.random() * skins.length) | 0]));
     }
     crowdBody.castShadow = false; group.add(crowdBody, crowdHead);
-    // stands
-    for (let row = 0; row < rows; row++) mesh(new THREE.CylinderGeometry(7.2 + row * 1.1, 7.2 + row * 1.1, 0.35 + row * 0.55, 40, 1, true), mat('#1b1e29', 0.9), 0, (0.35 + row * 0.55) / 2 - 0.1);
   }
   // --- lights
   const hemi = new THREE.HemisphereLight(spec.hemi[0], spec.hemi[1], spec.hemi[2]); group.add(hemi); lights.push(hemi);
@@ -119,7 +123,7 @@ export function buildArena(spec: ArenaSpec): ArenaInst {
       for (let i = 0; i < base.length; i++) {
         const b = base[i], hop = Math.max(0, Math.sin(t * (4 + excite * 6) + b.p)) * (0.03 + excite * 0.22);
         dummy.position.set(b.x, b.y + hop, b.z); dummy.lookAt(0, b.y, 0); dummy.updateMatrix(); crowdBody.setMatrixAt(i, dummy.matrix);
-        dummy.position.y += 0.52; dummy.updateMatrix(); crowdHead.setMatrixAt(i, dummy.matrix);
+        dummy.position.y += 0.47; dummy.updateMatrix(); crowdHead.setMatrixAt(i, dummy.matrix);
       }
       crowdBody.instanceMatrix.needsUpdate = true; crowdHead.instanceMatrix.needsUpdate = true;
     },

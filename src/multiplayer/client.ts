@@ -1,19 +1,21 @@
 import type { FighterInit, InputFrame, Rules } from '../game/types';
 import { emptyInput } from '../game/types';
+import { STRIKE_LIST } from '../combat/actions';
 
 export const INPUT_DELAY = 4; // ticks of input delay for lockstep
 export interface MatchInfo { room: string; seed: number; you: 0 | 1; p: [FighterInit, FighterInit]; rules: Rules; arena: string; names: [string, string]; looks?: [unknown, unknown] }
 export type Msg = { t: string; [k: string]: unknown };
 
-const BITS: (keyof InputFrame)[] = ['punch', 'kick', 'block', 'dodge', 'special', 'clinch', 'dash', 'stance'];
-/** Quantised wire format. Both clients and the server decode the same bytes, so the simulation stays identical. */
-export function encodeInput(i: InputFrame): { m: number; x: number; y: number } {
+const BITS: (keyof InputFrame)[] = ['block', 'blockLow', 'dodge', 'clinch', 'dash', 'stance'];
+/** Quantised wire format. Both clients and the server decode the same numbers, so the simulation stays identical. */
+export function encodeInput(i: InputFrame): { m: number; x: number; y: number; s: number } {
   let m = 0; BITS.forEach((k, n) => { if (i[k]) m |= 1 << n; });
-  return { m, x: Math.round(i.fwd * 20), y: Math.round(i.side * 20) };
+  return { m, x: Math.round(i.fwd * 20), y: Math.round(i.side * 20), s: Math.max(0, STRIKE_LIST.indexOf(i.strike)) };
 }
-export function decodeInput(m: number, x: number, y: number): InputFrame {
+export function decodeInput(m: number, x: number, y: number, s = 0): InputFrame {
   const o = emptyInput(); BITS.forEach((k, n) => { (o as unknown as Record<string, boolean>)[k as string] = !!(m & (1 << n)); });
-  o.fwd = Math.max(-20, Math.min(20, x | 0)) / 20; o.side = Math.max(-20, Math.min(20, y | 0)) / 20; return o;
+  o.fwd = Math.max(-20, Math.min(20, x | 0)) / 20; o.side = Math.max(-20, Math.min(20, y | 0)) / 20;
+  o.strike = STRIKE_LIST[Math.max(0, Math.min(STRIKE_LIST.length - 1, s | 0))] ?? ''; return o;
 }
 
 export class OnlineClient {
@@ -39,7 +41,7 @@ export class OnlineClient {
       case 'queued': this.set(`Поиск соперника… (в очереди: ${m.n})`); break;
       case 'match': this.match = m.match as MatchInfo; this.set('Соперник найден'); this.onMatch(this.match); break;
       case 'start': this.onStart(); break;
-      case 'in': this.onInput(m.f as number, decodeInput(m.m as number, m.x as number, m.y as number)); break;
+      case 'in': this.onInput(m.f as number, decodeInput(m.m as number, m.x as number, m.y as number, m.s as number)); break;
       case 'end': this.onEnd({ winner: m.winner as number, method: String(m.method), reason: String(m.reason ?? '') }); break;
       case 'left': this.onLeft(); break;
       case 'error': this.set(String(m.msg)); break;

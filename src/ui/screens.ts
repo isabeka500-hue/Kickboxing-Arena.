@@ -1,8 +1,7 @@
 import { ACHIEVEMENTS, COACHES, PREPS, SHOP, WEIGHT_CLASSES, buy, buyCoach, buyPrep, campCap, campCost, campUsed, equip, profile, resetProfile, saveProfile, trainStat, xpFor } from '../progression/progress';
 import { ROSTER, ROSTER_BY_ID, RosterFighter, SKINS, Appearance, Gait, HairStyle, Build, Accessory } from '../characters/roster';
 import { ARENAS } from '../game/arenas';
-import { COMBOS } from '../combat/combos';
-import { MOVES, DIR_ARROW } from '../combat/moves';
+import { LESSONS, SECTIONS } from '../game/lessons';
 import { CAREER_BELTS, CHALLENGES, MODES, MODE_LIST, Mode, ModeResult, FightSetup, bracket, careerLadder, dailyChallenge, league, playerSide } from '../modes/modes';
 import { Settings, applyPreset, detectPreset, resetSettings, setSettings, settings, PRESETS, Preset } from '../settings/settings';
 import { LAYOUTS } from '../controls/input';
@@ -110,11 +109,12 @@ export class UI {
   }
 
   // ---------------------------------------------------------------- setups
+  openTraining() { this.trainingSetup(); }
   private trainingSetup() {
-    const known = COMBOS.filter(c => profile.knownCombos.includes(c.id)), locked = COMBOS.filter(c => !profile.knownCombos.includes(c.id));
-    this.go(`${this.head('Тренировка')}<div class="mut">Манекен не бьёт в ответ, силы бесконечны. Выберите комбинацию — индикатор покажет шаги. Направление + кнопка выбирает удар.</div>
-      <div class="scroll grow"><button class="btn pri" data-a="go" data-v="">Свободная тренировка</button><h3 style="margin:10px 0 6px">Изученные комбинации</h3><div class="grid">${known.map(c => `<div class="card" data-a="go" data-v="${c.id}"><h3>${c.name}</h3><div class="mut">${c.seq.map(s => MOVES[s].name.split(' ')[0] + ' ' + DIR_ARROW(s)).join(' → ')}</div></div>`).join('')}</div>
-      <h3 style="margin:10px 0 6px">Закрыты</h3><div class="grid">${locked.map(c => `<div class="card lock"><h3>${c.name}</h3><div class="mut">Откроется на уровне ${c.unlock}</div></div>`).join('')}</div></div>`, { back: () => this.menu(), go: v => this.hooks.play(MODES.training(v || undefined)) }, 'bgfull');
+    const done = (id: string) => profile.lessonsDone.includes(id), total = LESSONS.length, n = LESSONS.filter(l => done(l.id)).length;
+    this.go(`${this.head('Тренировка и обучение', 'back', `<span class="mut">Пройдено ${n} / ${total}</span>`)}<div class="mut">Выберите урок: тренер покажет технику («ПОКАЗАТЬ»), панель слева объяснит кнопки, дистанцию и оценит каждую попытку. Все приёмы доступны в тренировке.</div>
+      <div class="scroll grow">${SECTIONS.map(sec => `<h3 style="margin:10px 0 6px">${sec}</h3><div class="grid">${LESSONS.filter(l => l.section === sec).map(l => `<div class="card ${done(l.id) ? 'sel' : ''}" data-a="go" data-v="${l.id}"><h3>${l.title} ${done(l.id) ? '✓' : ''}</h3><div class="mut">${l.steps.length ? l.steps.map(x => ({ L_straight: 'Л.ПРЯМ', R_straight: 'П.ПРЯМ', L_hook: 'Л.БОК', R_hook: 'П.БОК', uppercut: 'АППЕР', body: 'КОРПУС', L_mid: 'Л.MID', R_mid: 'П.MID', L_low: 'Л.LOW', R_low: 'П.LOW', high: 'HIGH', knee: 'КОЛЕНО', counter: 'КОНТР' } as Record<string, string>)[x] ?? x).join(' → ') : l.how[0]}</div></div>`).join('')}</div>`).join('')}
+      <h3 style="margin:10px 0 6px">Свободная тренировка</h3><button class="btn pri" data-a="go" data-v="">Манекен без урока</button></div>`, { back: () => this.menu(), go: v => this.hooks.play(MODES.training(v || undefined)) }, 'bgfull');
   }
   private oppPicker(sel: string, act: string) { return `<div class="pick">${ROSTER.map(r => `<div class="card ${r.id === sel ? 'sel' : ''}" data-a="${act}" data-v="${r.id}"><h3>${r.nick}</h3><div class="mut">${r.name}<br>${r.style}</div></div>`).join('')}</div>`; }
   private single() {
@@ -137,7 +137,7 @@ export class UI {
       <div class="set"><label>Арена</label><select data-c="arena">${ARENAS.map(a => `<option value="${a.id}" ${a.id === f.arena ? 'selected' : ''}>${a.name}</option>`).join('')}</select></div>
       <div class="set"><label>Сложность ИИ</label><input type="range" min="0.15" max="1" step="0.05" value="${f.level}" data-i="lvl"></div><div class="set"><label>Раундов</label><input type="range" min="1" max="12" step="1" value="${f.rounds}" data-i="rounds"></div>
       <div class="set"><label>Секунд в раунде</label><input type="range" min="30" max="180" step="15" value="${f.roundTime}" data-i="rt"></div><div class="set"><label>Нокауты</label><div class="toggle ${f.ko ? 'on' : ''}" data-a="ko"></div></div>
-      <div class="mut">2 игрока: P1 — WASD + J K L U I; P2 — стрелки + Numpad 1 2 3 0 5 (или второй геймпад).</div><button class="btn pri" data-a="go">В бой</button></div>`, {
+      <div class="mut">2 игрока: P1 — WASD, удары J K U I O H / Z X C V B N, блок L, уклон Space; P2 — стрелки, Numpad 1 2 4 5 7 8, блок Numpad3, уклон Numpad0 (или второй геймпад).</div><button class="btn pri" data-a="go">В бой</button></div>`, {
       back: () => this.play(), p0: v => { f.id0 = v; this.freeSetup(); }, p1: v => { f.id1 = v; this.freeSetup(); }, mode2p: v => { f.local2p = v === '2p'; }, arena: v => { f.arena = v; }, lvl: v => { f.level = Number(v); },
       rounds: v => { f.rounds = Number(v); }, rt: v => { f.roundTime = Number(v); }, ko: (_v, el) => { f.ko = !f.ko; el.classList.toggle('on', f.ko); }, go: () => this.hooks.play(MODES.free({ ...f })),
     }, 'bgfull');

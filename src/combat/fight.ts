@@ -2,7 +2,8 @@ import { Rng, clamp } from '../game/rng';
 import {
   ActionState, FighterInit, FightResult, FightStat, InputFrame, Part, Rules, SimEvent, Stats, Tactic, Traits, emptyInput, newStat,
 } from '../game/types';
-import { MOVES, MoveDef, selectMove } from './moves';
+import { MOVES, MoveDef } from './moves';
+import { resolveStrike } from './actions';
 import { HistItem, matchCombo } from './combos';
 import { decide, judgeRound } from './judges';
 
@@ -35,7 +36,7 @@ export interface Fighter {
   lastMoveId: string; sinceMove: number; repeats: string[]; history: HistItem[];
   unlocked: Set<string> | null; known: Set<string> | null;
   tactic: Tactic; counterWindow: number;
-  buffer: { kind: 'punch' | 'kick'; fwd: number; side: number; special: boolean } | null; bufferT: number;
+  buffer: { strike: string } | null; bufferT: number; comboRecent: { id: string; t: number }[];
   comboCount: number; comboT: number; stepD: number; clinchT: number; clinchRole: number; air: number;
   st: FightStat; koType: '' | 'KO' | 'TKO';
 }
@@ -56,7 +57,7 @@ export function makeFighter(id: number, init: FighterInit): Fighter {
     lastMoveId: '', sinceMove: 9, repeats: [], history: [],
     unlocked: init.unlocked ? new Set(init.unlocked) : null, known: init.combos ? new Set(init.combos) : null,
     tactic: init.tactic ?? 'balanced', counterWindow: 0,
-    buffer: null, bufferT: 0, comboCount: 0, comboT: 9, stepD: 0, clinchT: 0, clinchRole: 0, air: 0,
+    buffer: null, bufferT: 0, comboRecent: [], comboCount: 0, comboT: 9, stepD: 0, clinchT: 0, clinchRole: 0, air: 0,
     st: newStat(), koType: '',
   };
 }
@@ -96,7 +97,7 @@ export class Fight {
     const inputs = [this.sanitize(i0), this.sanitize(i1)];
     this.face();
     const live = this.phase === 'round';
-    if (this.phase === 'intro' && this.phaseT >= INTRO_T) this.startRound();
+    if (this.phase === 'intro' && this.phaseT >= (this.rules.introTime ?? INTRO_T)) this.startRound();
     else if (this.phase === 'break' && this.phaseT >= this.rules.breakTime) { this.round++; this.startRound(); }
     const strikes: Strike[] = [];
     for (let i = 0; i < 2; i++) this.tickFighter(this.f[i], this.f[1 - i], live ? inputs[i] : emptyInput(), dt, strikes);
@@ -159,6 +160,7 @@ export class Fight {
     if (this.phase === 'over') return;
     this.phase = 'over'; this.phaseT = 0;
     const [a, b] = this.f;
+    for (const f of this.f) f.st.score += Math.round(60 * (f.st.thrown ? f.st.landed / f.st.thrown : 0));
     for (const f of this.f) { f.move = null; f.buffer = null; f.vx *= 0.3; f.vz *= 0.3; }
     if (winner >= 0) {
       const w = this.f[winner], l = this.f[1 - winner];
@@ -219,7 +221,7 @@ export class Fight {
       case 'stagger': if (f.t >= f.stunT) this.set(f, 'idle'); break;
       case 'down': {
         f.downT += dt; f.count = Math.floor(f.downT / 0.6);
-        if (inp.punch || inp.kick || inp.dodge || inp.special || inp.dash) { f.mash++; f.downT += 0.35; }
+        if (inp.strike || inp.dodge || inp.dash) { f.mash++; f.downT += 0.35; }
         if (f.downT >= 2.4 && (f.mash >= 2 || f.downT >= 4.8)) {
           this.set(f, 'getup'); f.balance = 0.6; f.stam = Math.max(f.stam, f.maxStam * 0.35); f.mash = 0; f.streak = 0;
           this.emit('getup', f.id);
@@ -235,12 +237,12 @@ export class Fight {
     if (f.buffer) {
       f.bufferT -= dt;
       if (f.bufferT <= 0) f.buffer = null;
-      else { const b = f.buffer; f.buffer = null; if (this.startAttack(f, o, b.kind, b.fwd, b.side, b.special)) return; }
+      else { const b = f.buffer; f.buffer = null; if (this.startAttack(f, o, b.strike)) return; }
     }
     const gap = Math.sqrt((o.x - f.x) ** 2 + (o.z - f.z) ** 2);
     if (inp.block && f.stam > 1) {
       if (f.state !== 'block') { this.set(f, 'block'); f.blockT = 0; }
-      f.blockT += dt; f.blockHigh = inp.side > -0.4; f.stam -= 2.2 * dt;
+      f.blockT += dt; f.blockHigh = !inp.blockLow; f.stam -= 2.2 * dt;
     } else if (f.state === 'block') this.set(f, 'idle');
     if (inp.stance && f.stanceLock <= 0) { f.stance = (f.stance === 1 ? -1 : 1); f.stanceLock = 0.4; f.stam -= 2; this.emit('stance', f.id); }
     if (inp.dodge && f.stam >= 6) {
@@ -252,9 +254,7 @@ export class Fight {
       this.set(f, 'clinch'); f.clinchRole = 1; f.clinchT = 0; this.set(o, 'clinched'); o.clinchRole = 0; o.clinchT = 0; o.move = null;
       this.emit('clinch', f.id); return;
     }
-    if ((inp.punch || inp.kick) && f.stam > 0.5) {
-      if (this.startAttack(f, o, inp.punch ? 'punch' : 'kick', inp.fwd, inp.side, inp.special)) return;
-    }
+    if (inp.strike && f.stam > 0.5) { if (this.startAttack(f, o, inp.strike)) return; }
     // movement
     const sp = 2.4 * this.speedMul(f) * (0.7 + 0.06 * f.stats.speed) * (f.state === 'block' ? 0.45 : 1);
     const sx = f.id === 0 ? f.fz : -f.fz, sz = f.id === 0 ? -f.fx : f.fx;
@@ -267,9 +267,10 @@ export class Fight {
     if (f.state !== 'block') { const moving = Math.abs(inp.fwd) + Math.abs(inp.side) > 0.15; if (moving && f.state === 'idle') this.set(f, 'move'); else if (!moving && f.state === 'move') this.set(f, 'idle'); }
   }
 
-  private startAttack(f: Fighter, o: Fighter, kind: 'punch' | 'kick', fwd: number, side: number, special: boolean): boolean {
-    let id = selectMove(kind, fwd, side, special, f.lastMoveId === 'jab' && f.sinceMove < 0.7);
-    if (f.unlocked && !f.unlocked.has(id)) id = kind === 'punch' ? 'jab' : 'midKick';
+  private startAttack(f: Fighter, o: Fighter, strike: string): boolean {
+    let id = resolveStrike(strike, f.stance);
+    if (!MOVES[id]) return false;
+    if (f.unlocked && !f.unlocked.has(id)) id = MOVES[id].type === 'punch' ? 'jab' : 'midKick';
     if (f.unlocked && !f.unlocked.has(id)) return false;
     const m = MOVES[id];
     if (f.stam < m.stamina * 0.35) return false;
@@ -282,12 +283,22 @@ export class Fight {
     f.st.thrown++;
     f.repeats.push(id); if (f.repeats.length > 4) f.repeats.shift();
     f.lastMoveId = id; f.sinceMove = 0; f.buffer = null;
-    f.history.push({ id, t: this.time }); if (f.history.length > 6) f.history.shift();
+    f.history.push({ id: strike, t: this.time }); if (f.history.length > 6) f.history.shift();
     f.comboBonus = 1;
     const dist = Math.sqrt((o.x - f.x) ** 2 + (o.z - f.z) ** 2);
     const mc = matchCombo(f.history, f.known, dist, f.stam, f.stance);
-    if (mc) { f.comboBonus = mc.mult; f.st.combos++; this.emit('combo', f.id, { text: mc.combo.name, moveId: mc.combo.id, n: mc.combo.seq.length, power: mc.mult }); this.emit('comboRating', f.id, { text: mc.rating }); }
-    this.emit('swing', f.id, { moveId: id, power: m.power });
+    if (mc) {
+      // the same combo cannot be spammed: every repeat inside 14 s is worth much less
+      f.comboRecent = f.comboRecent.filter(c => this.time - c.t < 14);
+      const rep = f.comboRecent.filter(c => c.id === mc.combo.id).length; f.comboRecent.push({ id: mc.combo.id, t: this.time });
+      const k = rep === 0 ? 1 : rep === 1 ? 0.5 : rep === 2 ? 0.2 : 0;
+      f.comboBonus = 1 + (mc.mult - 1) * k;
+      if (k > 0) {
+        f.st.combos++; f.st.score += Math.round(30 * mc.combo.seq.length * ({ S: 2, A: 1.5, B: 1.2, C: 1 } as Record<string, number>)[mc.rating] * k);
+        this.emit('combo', f.id, { text: mc.combo.name, moveId: mc.combo.id, n: mc.combo.seq.length, power: f.comboBonus }); this.emit('comboRating', f.id, { text: mc.rating, moveId: mc.combo.id });
+      } else this.emit('comboStale', f.id, { text: mc.combo.name });
+    }
+    this.emit('swing', f.id, { moveId: id, power: m.power, text: strike, n: dist });
     return true;
   }
 
@@ -306,7 +317,7 @@ export class Fight {
       const ct = f.wu + f.ac * (k + 0.5) / m.hits;
       if (prev < ct && f.t >= ct) strikes.push({ a: f.id, k });
     }
-    if ((inp.punch || inp.kick) && f.t > f.wu) f.buffer = { kind: inp.punch ? 'punch' : 'kick', fwd: inp.fwd, side: inp.side, special: inp.special }, f.bufferT = 0.35;
+    if (inp.strike && f.t > f.wu) { f.buffer = { strike: inp.strike }; f.bufferT = 0.35; }
     if (f.t >= f.wu + f.ac + f.rc) { f.move = null; f.air = 0; this.set(f, 'idle'); }
   }
 
@@ -383,15 +394,15 @@ export class Fight {
     switch (o.kind) {
       case 'miss':
         if (last && !a.landedThis) { a.st.whiffs++; a.rc *= 1.3; a.stam = Math.max(0, a.stam - 1.5); }
-        this.emit('whiff', a.id, { moveId: m.id }); return;
+        a.history.length = 0; this.emit('whiff', a.id, { moveId: m.id, n: o.dist, power: m.reach * a.reachMul + BODY_R }); return;
       case 'dodge': case 'pdodge':
-        d.st.dodged++; d.st.roundDef += 1; this.emit('dodge', d.id, { target: a.id, moveId: m.id });
-        if (o.kind === 'pdodge') { d.st.perfectDodges++; d.counterWindow = 0.9; a.stam = Math.max(0, a.stam - 4); this.emit('perfectDodge', d.id, { target: a.id }); }
+        d.st.dodged++; d.st.roundDef += 1; a.history.length = 0; d.st.score += 10; this.emit('dodge', d.id, { target: a.id, moveId: m.id });
+        if (o.kind === 'pdodge') { d.st.perfectDodges++; d.st.score += 25; d.counterWindow = 0.9; a.stam = Math.max(0, a.stam - 4); this.emit('perfectDodge', d.id, { target: a.id }); }
         return;
       case 'block': case 'guard': case 'pblock': {
-        d.st.blocked++; d.st.roundDef += 1.5;
+        d.st.blocked++; d.st.roundDef += 1.5; a.history.length = 0; d.st.score += 6;
         if (o.kind === 'pblock') {
-          d.st.perfectBlocks++; d.stam = Math.min(d.maxStam, d.stam + 6); d.counterWindow = 0.7;
+          d.st.perfectBlocks++; d.st.score += 25; d.stam = Math.min(d.maxStam, d.stam + 6); d.counterWindow = 0.7;
           a.move = null; a.buffer = null; this.set(a, 'hit'); a.stunT = 0.4;
           this.emit('perfectBlock', d.id, { target: a.id, part: o.part, x: pt.x, y: pt.y, z: pt.z });
         } else {
@@ -411,6 +422,7 @@ export class Fight {
     if (d.hp <= 0 && (!this.rules.koEnabled || this.rules.practice)) d.hp = 1;
     d.st.taken += o.dmg; a.st.damage += o.dmg; a.st.landed++; a.st.roundLanded++; a.landedThis = true;
     a.st.roundPts += o.dmg + (o.part === 'head' ? 2 : 0);
+    a.st.score += Math.round(8 + o.dmg * 1.2 + (o.crit ? 10 : 0) + (o.interrupt ? 15 : 0)); d.history.length = 0;
     if (o.crit) a.st.crits++;
     if (o.interrupt) a.st.counters++;
     a.comboCount++; a.comboT = 0; a.st.maxCombo = Math.max(a.st.maxCombo, a.comboCount);
@@ -424,7 +436,7 @@ export class Fight {
     d.streak++; d.streakT = 0;
     if (d.state === 'attack') { d.move = null; d.buffer = null; d.air = 0; }
     const stun = Math.max(0.1, m.stun * (1 - 0.12 * Math.min(d.streak - 1, 4)));
-    this.emit('hit', a.id, { target: d.id, part: o.part, power: o.dmg / d.maxHp, moveId: m.id, x: pt.x, y: pt.y, z: pt.z, text: o.crit ? 'crit' : o.interrupt ? 'counter' : o.punish ? 'punish' : '' });
+    this.emit('hit', a.id, { target: d.id, part: o.part, power: o.dmg / d.maxHp, moveId: m.id, x: pt.x, y: pt.y, z: pt.z, n: a.counterWindow > 0 ? 1 : 0, text: o.crit ? 'crit' : o.interrupt ? 'counter' : o.punish ? 'punish' : '' });
     if (o.interrupt) this.emit('counter', a.id, { target: d.id, x: pt.x, y: pt.y, z: pt.z });
     if (o.crit) this.emit('crit', a.id, { target: d.id, x: pt.x, y: pt.y, z: pt.z });
     if (d.hp <= 0) this.knockdown(d, a, o.part, true);
